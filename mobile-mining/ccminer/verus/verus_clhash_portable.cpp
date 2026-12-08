@@ -46,9 +46,9 @@
 //#include <x86intrin.h>
 //#include "arm_neon.h"
 
-#   include "sse2neon.h"
+#   include "SSE2NEON.h"
 //#include "softaesnc.h"
-//typedef int32x4_t __m128i;
+
 
 #endif //WIN32
 
@@ -283,8 +283,8 @@ __m128i precompReduction64_si128_port(__m128i A) {
 	//const __m128i C = _mm_set_epi64x(1U,(1U<<4)+(1U<<3)+(1U<<1)+(1U<<0)); // C is the irreducible poly. (64,4,3,1,0)
 	const __m128i C = _mm_cvtsi64_si128_emu((1U << 4) + (1U << 3) + (1U << 1) + (1U << 0));
 	__m128i Q2 = _mm_clmulepi64_si128_emu(A, C, 0x01);
-	__m128i Q3 = _mm_shuffle_epi8(_mm_setr_epi8(0, 27, 54, 45, 108, 119, 90, 65, (char)216, (char)195, (char)238, (char)245, (char)180, (char)175, (char)130, (char)153),
-		_mm_srli_si128(Q2, 8));
+	__m128i Q3 = _mm_shuffle_epi8_emu(_mm_setr_epi8_emu(0, 27, 54, 45, 108, 119, 90, 65, (char)216, (char)195, (char)238, (char)245, (char)180, (char)175, (char)130, (char)153),
+		_mm_srli_si128_emu(Q2, 8));
 	__m128i Q4 = _mm_xor_si128_emu(Q2, A);
 	const __m128i final = _mm_xor_si128_emu(Q3, Q4);
 	return final;/// WARNING: HIGH 64 BITS SHOULD BE ASSUMED TO CONTAIN GARBAGE
@@ -302,10 +302,9 @@ uint8x16_t _mm_aesenc_si128 (uint8x16_t a, uint8x16_t RoundKey)
 
 
 // verus intermediate hash extra
-__m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsource, const __m128i buf[4], uint64_t keyMask, uint16_t * __restrict fixrand, 
-										uint16_t * __restrict fixrandex, __m128i *g_prand, __m128i *g_prandex)
+__m128i __verusclmulwithoutreduction64alignedrepeat_port2_1(__m128i *randomsource, const __m128i buf[4], uint64_t keyMask, uint32_t * __restrict fixrand, uint32_t * __restrict fixrandex)
 {
-	__m128i const *pbuf, *pbsf;
+	__m128i const *pbuf;
    const __m128i pbuf_copy[4] = {_mm_xor_si128(buf[0],buf[2]), _mm_xor_si128(buf[1],buf[3]), buf[2], buf[3]}; 
 	/*
 	std::cout << "Random key start: ";
@@ -315,36 +314,30 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 	*/
 
 	// divide key mask by 16 from bytes to __m128i
-	//keyMask >>= 4;
+//	keyMask >>= 4;
 
 	// the random buffer must have at least 32 16 byte dwords after the keymask to work with this
 	// algorithm. we take the value from the last element inside the keyMask + 2, as that will never
 	// be used to xor into the accumulator before it is hashed with other values first
 	__m128i acc = _mm_load_si128_emu(randomsource + (keyMask + 2));
 
-	for (uint64_t i = 0; i < 32; i++)
+	for (int64_t i = 0; i < 32; i++)
 	{
 		//std::cout << "LOOP " << i << " acc: " << LEToHex(acc) << std::endl;
 
 		const uint64_t selector = _mm_cvtsi128_si64_emu(acc);
-		const uint64_t selector_fudge = selector & 1 ? 1 : -1 ;
 
 		// get two random locations in the key, which will be mutated and swapped
-		fixrand[i]  = (uint16_t) ((selector >> 5) & keyMask);
-		fixrandex[i] = (uint16_t) ((selector >>32) & keyMask);
-		__m128i *prand = randomsource + fixrand[i];
-		__m128i *prandex = randomsource + fixrandex[i];
-		g_prand[i] = *prand;
-		g_prandex[i] = *prandex;
+		__m128i *prand = randomsource + ((selector >> 5) & keyMask);
+		__m128i *prandex = randomsource + ((selector >> 32) & keyMask);
 
-
+	
 
 		// select random start and order of pbuf processing
 		pbuf = pbuf_copy + (selector & 3);
-		pbsf = pbuf - selector_fudge;
+	uint32_t prand_idx = (selector >> 5) & keyMask;
+	uint32_t prandex_idx = (selector >>32) & keyMask;
   
-   		//fixrand[i] = prand_idx;
-		//fixrandex[i] = prandex_idx;
 
 
 		switch (selector & 0x1c)
@@ -352,7 +345,7 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 		case 0:
 		{
 			const __m128i temp1 = _mm_load_si128_emu(prandex);
-			const __m128i temp2 = _mm_load_si128_emu(pbsf);
+			const __m128i temp2 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
 			const __m128i add1 = _mm_xor_si128_emu(temp1, temp2);
 			const __m128i clprod1 = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
 			acc = _mm_xor_si128_emu(clprod1, acc);
@@ -377,9 +370,8 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 			acc = _mm_xor_si128_emu(clprod12, acc);
 
 			const __m128i tempb1 = _mm_mulhrs_epi16_emu(acc, temp12);
-			//const __m128i tempb2 = _mm_xor_si128_emu(tempb1, temp12);
-			*prandex  = _mm_xor_si128_emu(tempb1, temp12);
-			//_mm_store_si128_emu(prandex, tempb2);
+			const __m128i tempb2 = _mm_xor_si128_emu(tempb1, temp12);
+			_mm_store_si128_emu(prandex, tempb2);
 			break;
 		}
 		case 4:
@@ -398,7 +390,7 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 			const __m128i temp12 = _mm_load_si128_emu(prandex);
 			_mm_store_si128_emu(prandex, tempa2);
 
-			const __m128i temp22 = _mm_load_si128_emu(pbsf);
+			const __m128i temp22 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
 			const __m128i add12 = _mm_xor_si128_emu(temp12, temp22);
 			acc = _mm_xor_si128_emu(add12, acc);
 
@@ -420,7 +412,7 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 			const __m128i temp12 = _mm_load_si128_emu(prand);
 			_mm_store_si128_emu(prand, tempa2);
 
-			const __m128i temp22 = _mm_load_si128_emu(pbsf);
+			const __m128i temp22 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
 			const __m128i add12 = _mm_xor_si128_emu(temp12, temp22);
 			const __m128i clprod12 = _mm_clmulepi64_si128_emu(add12, add12, 0x10);
 			acc = _mm_xor_si128_emu(clprod12, acc);
@@ -435,7 +427,7 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 		case 0xc:
 		{
 			const __m128i temp1 = _mm_load_si128_emu(prand);
-			const __m128i temp2 = _mm_load_si128_emu(pbsf);
+			const __m128i temp2 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
 			const __m128i add1 = _mm_xor_si128_emu(temp1, temp2);
 
 			// cannot be zero here
@@ -444,7 +436,6 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 			acc = _mm_xor_si128_emu(add1, acc);
 
 			const int64_t dividend = _mm_cvtsi128_si64_emu(acc);
-                        asm(".global __use_realtime_division\n");
 			const __m128i modulo = _mm_cvtsi32_si128_emu(dividend % divisor);
 			acc = _mm_xor_si128_emu(modulo, acc);
 
@@ -469,10 +460,9 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 			}
 			else
 			{
-				*prand = *prandex;
+				const __m128i tempb3 = _mm_load_si128_emu(prandex);
 				_mm_store_si128_emu(prandex, tempa2);
-				const __m128i tempb4 = _mm_load_si128_emu(pbuf);
-				acc = _mm_xor_si128_emu(tempb4, acc);
+				_mm_store_si128_emu(prand, tempb3);
 			}
 			break;
 		}
@@ -482,7 +472,7 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 			const __m128i *rc = prand;
 			__m128i tmp;
 
-			__m128i temp1 = _mm_load_si128_emu(pbsf);
+			__m128i temp1 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
 			__m128i temp2 = _mm_load_si128_emu(pbuf);
 
 			AES2(temp1, temp2, 0);
@@ -499,184 +489,129 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 
 			const __m128i tempa1 = _mm_load_si128_emu(prand);
 			const __m128i tempa2 = _mm_mulhrs_epi16_emu(acc, tempa1);
+			const __m128i tempa3 = _mm_xor_si128_emu(tempa1, tempa2);
 
-			*prand = *prandex;
-			*prandex = _mm_xor_si128_emu(tempa1, tempa2);
+			const __m128i tempa4 = _mm_load_si128_emu(prandex);
+			_mm_store_si128_emu(prandex, tempa3);
+			_mm_store_si128_emu(prand, tempa4);
 			break;
 		}
 		case 0x14:
 		{
 			// we'll just call this one the monkins loop, inspired by Chris
-			const __m128i *buftmp = pbsf;
+			const __m128i *buftmp = pbuf - (((selector & 1) << 1) - 1);
 			__m128i tmp; // used by MIX2
 
-			int64_t rounds = selector >> 61; // loop randomly between 1 and 8 times
+			uint64_t rounds = selector >> 61; // loop randomly between 1 and 8 times
 			__m128i *rc = prand;
 			uint64_t aesround = 0;
-			__m128i onekey, temp1a, temp1b, temp2a, temp2b;
+			__m128i onekey;
 
-//			do
-//			{
-//				//std::cout << "acc: " << LEToHex(acc) << ", round check: " << LEToHex((selector & (0x10000000 << rounds))) << std::endl;
-//
-//				// note that due to compiler and CPUs, we expect this to do:
-//				// if (selector & ((0x10000000 << rounds) & 0xffffffff) if rounds != 3 else selector & 0xffffffff80000000):
-//				if (selector & ((uint64_t)0x10000000 << rounds))
-//				{
-//					onekey = _mm_load_si128_emu(rc++);
-//					const __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? pbuf : buftmp);
-//					const __m128i add1 = _mm_xor_si128_emu(onekey, temp2);
-//					const __m128i clprod1 = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
-//					acc = _mm_xor_si128_emu(clprod1, acc);
-//				}
-//				else
-//				{
-//					onekey = _mm_load_si128_emu(rc++);
-//					__m128i temp2 = _mm_load_si128_emu(rounds & 1 ? buftmp : pbuf);
-//					const uint64_t roundidx = aesround++ << 2;
-//					AES2(onekey, temp2, roundidx);
-//
-//					/*
-//					std::cout << " onekey1: " << LEToHex(onekey) << std::endl;
-//					std::cout << "  temp21: " << LEToHex(temp2) << std::endl;
-//					std::cout << "roundkey: " << LEToHex(rc[roundidx]) << std::endl;
-//
-//					aesenc((unsigned char *)&onekey, (unsigned char *)&(rc[roundidx]));
-//
-//					std::cout << "onekey2: " << LEToHex(onekey) << std::endl;
-//					std::cout << "roundkey: " << LEToHex(rc[roundidx + 1]) << std::endl;
-//
-//					aesenc((unsigned char *)&temp2, (unsigned char *)&(rc[roundidx + 1]));
-//
-//					std::cout << " temp22: " << LEToHex(temp2) << std::endl;
-//					std::cout << "roundkey: " << LEToHex(rc[roundidx + 2]) << std::endl;
-//
-//					aesenc((unsigned char *)&onekey, (unsigned char *)&(rc[roundidx + 2]));
-//
-//					std::cout << "onekey2: " << LEToHex(onekey) << std::endl;
-//
-//					aesenc((unsigned char *)&temp2, (unsigned char *)&(rc[roundidx + 3]));
-//
-//					std::cout << " temp22: " << LEToHex(temp2) << std::endl;
-//					*/
-//
-//					MIX2_EMU(onekey, temp2);
-//
-//					/*
-//					std::cout << "onekey3: " << LEToHex(onekey) << std::endl;
-//					*/
-//
-//					acc = _mm_xor_si128_emu(onekey, acc);
-//					acc = _mm_xor_si128_emu(temp2, acc);
-//				}
-//			} while (rounds--);
-//
-#pragma clang loop unroll(full)
-                        //for ( int64_t count = 1; count <= 8; count++ )
-                        for ( uint64_t count = 8; count--;  )
-                        {
-                                if ( rounds >= 0 )
-                                {
-                                                onekey = _mm_load_si128_emu(rc++);
-                                                //printf("selector %" PRIu64 "\n", selector);
+			do
+			{
+				//std::cout << "acc: " << LEToHex(acc) << ", round check: " << LEToHex((selector & (0x10000000 << rounds))) << std::endl;
 
-                                                if (selector & (0x10000000L << rounds))
-                                                {
-                                                        const __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? pbuf : pbsf);  //rounds is odd
-                                                        const __m128i add1 = _mm_xor_si128_emu(onekey, temp2);
-                                                        const __m128i clprod1 = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
-                                                        acc = _mm_xor_si128_emu(clprod1, acc);
-                                                }
-                                                else
-                                                {
-                                                        __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? pbsf : pbuf);  //rounds is odd
-                                                        const uint64_t roundidx = aesround++ << 2;
-                                                        AES2(onekey, temp2, roundidx);
+				// note that due to compiler and CPUs, we expect this to do:
+				// if (selector & ((0x10000000 << rounds) & 0xffffffff) if rounds != 3 else selector & 0xffffffff80000000):
+				if (selector & ((uint64_t)0x10000000 << rounds))
+				{
+					onekey = _mm_load_si128_emu(rc++);
+					const __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? pbuf : buftmp);
+					const __m128i add1 = _mm_xor_si128_emu(onekey, temp2);
+					const __m128i clprod1 = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
+					acc = _mm_xor_si128_emu(clprod1, acc);
+				}
+				else
+				{
+					onekey = _mm_load_si128_emu(rc++);
+					__m128i temp2 = _mm_load_si128_emu(rounds & 1 ? buftmp : pbuf);
+					const uint64_t roundidx = aesround++ << 2;
+					AES2(onekey, temp2, roundidx);
 
-                                                        MIX2_EMU(onekey, temp2);
+					/*
+					std::cout << " onekey1: " << LEToHex(onekey) << std::endl;
+					std::cout << "  temp21: " << LEToHex(temp2) << std::endl;
+					std::cout << "roundkey: " << LEToHex(rc[roundidx]) << std::endl;
 
-                                                        acc ^= onekey ^ temp2;
-                                                }
-                                rounds--;
-                                }
-                        }
+					aesenc((unsigned char *)&onekey, (unsigned char *)&(rc[roundidx]));
 
+					std::cout << "onekey2: " << LEToHex(onekey) << std::endl;
+					std::cout << "roundkey: " << LEToHex(rc[roundidx + 1]) << std::endl;
+
+					aesenc((unsigned char *)&temp2, (unsigned char *)&(rc[roundidx + 1]));
+
+					std::cout << " temp22: " << LEToHex(temp2) << std::endl;
+					std::cout << "roundkey: " << LEToHex(rc[roundidx + 2]) << std::endl;
+
+					aesenc((unsigned char *)&onekey, (unsigned char *)&(rc[roundidx + 2]));
+
+					std::cout << "onekey2: " << LEToHex(onekey) << std::endl;
+
+					aesenc((unsigned char *)&temp2, (unsigned char *)&(rc[roundidx + 3]));
+
+					std::cout << " temp22: " << LEToHex(temp2) << std::endl;
+					*/
+
+					MIX2_EMU(onekey, temp2);
+
+					/*
+					std::cout << "onekey3: " << LEToHex(onekey) << std::endl;
+					*/
+
+					acc = _mm_xor_si128_emu(onekey, acc);
+					acc = _mm_xor_si128_emu(temp2, acc);
+				}
+			} while (rounds--);
 
 			const __m128i tempa1 = _mm_load_si128_emu(prand);
 			const __m128i tempa2 = _mm_mulhrs_epi16_emu(acc, tempa1);
-			*prand = *prandex;
-			*prandex = _mm_xor_si128_emu(tempa1, tempa2);
+			const __m128i tempa3 = _mm_xor_si128_emu(tempa1, tempa2);
 
+			const __m128i tempa4 = _mm_load_si128_emu(prandex);
+			_mm_store_si128_emu(prandex, tempa3);
+			_mm_store_si128_emu(prand, tempa4);
 			break;
 		}
 		case 0x18:
    {   
-             const __m128i *buftmp = pbsf;
+             const __m128i *buftmp = pbuf - (((selector & 1) << 1) - 1);
                 __m128i tmp; // used by MIX2
 
-                int64_t rounds = selector >> 61; // loop randomly between 1 and 8 times
+                uint64_t rounds = selector >> 61; // loop randomly between 1 and 8 times
                 __m128i *rc = prand;
                 __m128i onekey;
 
-//                do
-//                {
-//                    if (selector & (((uint64_t)0x10000000) << rounds))
-//                    {
-//                        onekey = _mm_load_si128_emu(rc++);
-//                        const __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? pbuf : buftmp);
-//                        onekey = _mm_xor_si128_emu(onekey, temp2);
-//                        // cannot be zero here, may be negative
-//                        const int32_t divisor = (uint32_t)selector;
-//                        const int64_t dividend = _mm_cvtsi128_si64_emu(onekey);
-//                        const __m128i modulo = _mm_cvtsi32_si128_emu(dividend % divisor);
-//                        acc = _mm_xor_si128_emu(modulo, acc);
-//                    }
-//                    else
-//                    {
-//                        onekey = _mm_load_si128_emu(rc++);
-//                        __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? buftmp : pbuf);
-//                        const __m128i add1 = _mm_xor_si128_emu(onekey, temp2);
-//                        onekey = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
-//                        const __m128i clprod2 = _mm_mulhrs_epi16_emu(acc, onekey);
-//                        acc = _mm_xor_si128_emu(clprod2, acc);
-//                    }
-//                } while (rounds--);
-  
-#pragma clang loop unroll(full)
-                for ( uint64_t count = 8; count--;  )
+                do
                 {
-                        if ( rounds >= 0 )
-                        {
-                                    onekey = _mm_load_si128_emu(rc++);
-                                    if (selector & (0x10000000L << rounds))
-                                    {
-                                        const __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? pbuf : pbsf );
-                                        onekey = _mm_xor_si128_emu(onekey, temp2);
-                                        // cannot be zero here, may be negative
-  		                        const int32_t divisor = (uint32_t)selector;
-                                        const int64_t dividend = _mm_cvtsi128_si64(onekey);
-                                        asm(".global __use_realtime_division\n");
-                                        const __m128i modulo = _mm_cvtsi32_si128(dividend % divisor);
-                                        acc = _mm_xor_si128_emu(modulo, acc);
-                                    }
-                                    else
-                                    {
-                                        const __m128i temp4 = _mm_load_si128_emu(rounds & 1 ? pbsf : pbuf);
-                                        const __m128i add1 = _mm_xor_si128_emu(onekey, temp4);
-                                        onekey = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
-                                        const __m128i clprod2 = _mm_mulhrs_epi16_emu(acc, onekey);
-                                        acc = _mm_xor_si128_emu(clprod2, acc);
-                                    }
-                                    rounds--;
-                        }
-                }
+                    if (selector & (((uint64_t)0x10000000) << rounds))
+                    {
+                        onekey = _mm_load_si128_emu(rc++);
+                        const __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? pbuf : buftmp);
+                        const __m128i add1 = _mm_xor_si128_emu(onekey, temp2);
+                        // cannot be zero here, may be negative
+                        const int32_t divisor = (uint32_t)selector;
+                        const int64_t dividend = _mm_cvtsi128_si64_emu(add1);
+                        const __m128i modulo = _mm_cvtsi32_si128_emu(dividend % divisor);
+                        acc = _mm_xor_si128_emu(modulo, acc);
+                    }
+                    else
+                    {
+                        onekey = _mm_load_si128_emu(rc++);
+                        __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? buftmp : pbuf);
+                        const __m128i add1 = _mm_xor_si128_emu(onekey, temp2);
+                        const __m128i clprod1 = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
+                        const __m128i clprod2 = _mm_mulhrs_epi16_emu(acc, clprod1);
+                        acc = _mm_xor_si128_emu(clprod2, acc);
+                    }
+                } while (rounds--);
 
-
-                *prand = _mm_xor_si128_emu(*prandex, acc);
-                _mm_store_si128_emu(prandex, onekey);
+                const __m128i tempa3 = _mm_load_si128_emu(prandex);
+                const __m128i tempa4 = _mm_xor_si128_emu(tempa3, acc);
+                _mm_store_si128_emu(prandex, tempa4);
+                _mm_store_si128_emu(prand, onekey);
                 break;
             }
-		default: 
+		case 0x1c:
 		{
 			const __m128i temp1 = _mm_load_si128_emu(pbuf);
 			const __m128i temp2 = _mm_load_si128_emu(prandex);
@@ -691,29 +626,403 @@ __m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsourc
 			_mm_store_si128_emu(prand, tempa2);
 
 			acc = _mm_xor_si128_emu(tempa3, acc);
-			const __m128i temp4 = _mm_load_si128_emu(pbsf);
-			acc = _mm_xor_si128(temp4, acc);
+
 			const __m128i tempb1 = _mm_mulhrs_epi16_emu(acc, tempa3);
 			const __m128i tempb2 = _mm_xor_si128_emu(tempb1, tempa3);
 			_mm_store_si128_emu(prandex, tempb2);
-		//	break;
+			break;
 		}
 		}
-
+   fixrand[i] = prand_idx;
+		fixrandex[i] = prandex_idx;
    
 	}
 	return acc;
 }
+// v2_3 == true enables the VerusHash 2.3 (solution version >= 9) per-round mixing step
+template <bool v2_3>
+static inline __m128i __verusclmulwithoutreduction64alignedrepeat_port_loop(__m128i *randomsource, const __m128i buf[4], uint64_t keyMask, uint32_t * __restrict fixrand, 
+										uint32_t * __restrict fixrandex, __m128i *g_prand, __m128i *g_prandex)
+{
+	__m128i const *pbuf;
+   const __m128i pbuf_copy[4] = {_mm_xor_si128(buf[0],buf[2]), _mm_xor_si128(buf[1],buf[3]), buf[2], buf[3]}; 
+	/*
+	std::cout << "Random key start: ";
+	std::cout << LEToHex(*randomsource) << ", ";
+	std::cout << LEToHex(*(randomsource + 1));
+	std::cout << std::endl;
+	*/
+
+	// divide key mask by 16 from bytes to __m128i
+	//keyMask >>= 4;
+
+	// the random buffer must have at least 32 16 byte dwords after the keymask to work with this
+	// algorithm. we take the value from the last element inside the keyMask + 2, as that will never
+	// be used to xor into the accumulator before it is hashed with other values first
+	__m128i acc = _mm_load_si128_emu(randomsource + (keyMask + 2));
+
+	for (int64_t i = 0; i < 32; i++)
+	{
+		//std::cout << "LOOP " << i << " acc: " << LEToHex(acc) << std::endl;
+
+		const uint64_t selector = _mm_cvtsi128_si64_emu(acc);
+
+		// get two random locations in the key, which will be mutated and swapped
+		__m128i *prand = randomsource + ((selector >> 5) & keyMask);
+		__m128i *prandex = randomsource + ((selector >> 32) & keyMask);
+
+
+
+		// select random start and order of pbuf processing
+		pbuf = pbuf_copy + (selector & 3);
+		uint32_t prand_idx = (selector >> 5) & keyMask;
+		uint32_t prandex_idx = (selector >>32) & keyMask;
+  
+		_mm_store_si128_emu(&g_prand[i], prand[0]);
+		_mm_store_si128_emu(&g_prandex[i], prandex[0]);
+   		fixrand[i] = prand_idx;
+		fixrandex[i] = prandex_idx;
+
+
+		switch (selector & 0x1c)
+		{
+		case 0:
+		{
+			const __m128i temp1 = _mm_load_si128_emu(prandex);
+			const __m128i temp2 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
+			const __m128i add1 = _mm_xor_si128_emu(temp1, temp2);
+			const __m128i clprod1 = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
+			acc = _mm_xor_si128_emu(clprod1, acc);
+
+			/*
+			std::cout << "temp1: " << LEToHex(temp1) << std::endl;
+			std::cout << "temp2: " << LEToHex(temp2) << std::endl;
+			std::cout << "add1: " << LEToHex(add1) << std::endl;
+			std::cout << "clprod1: " << LEToHex(clprod1) << std::endl;
+			std::cout << "acc: " << LEToHex(acc) << std::endl;
+			*/
+
+			const __m128i tempa1 = _mm_mulhrs_epi16_emu(acc, temp1);
+			const __m128i tempa2 = _mm_xor_si128_emu(tempa1, temp1);
+
+			const __m128i temp12 = _mm_load_si128_emu(prand);
+			_mm_store_si128_emu(prand, tempa2);
+
+			const __m128i temp22 = _mm_load_si128_emu(pbuf);
+			const __m128i add12 = _mm_xor_si128_emu(temp12, temp22);
+			const __m128i clprod12 = _mm_clmulepi64_si128_emu(add12, add12, 0x10);
+			acc = _mm_xor_si128_emu(clprod12, acc);
+
+			const __m128i tempb1 = _mm_mulhrs_epi16_emu(acc, temp12);
+			const __m128i tempb2 = _mm_xor_si128_emu(tempb1, temp12);
+			_mm_store_si128_emu(prandex, tempb2);
+			break;
+		}
+		case 4:
+		{
+			const __m128i temp1 = _mm_load_si128_emu(prand);
+			const __m128i temp2 = _mm_load_si128_emu(pbuf);
+			const __m128i add1 = _mm_xor_si128_emu(temp1, temp2);
+			const __m128i clprod1 = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
+			acc = _mm_xor_si128_emu(clprod1, acc);
+			const __m128i clprod2 = _mm_clmulepi64_si128_emu(temp2, temp2, 0x10);
+			acc = _mm_xor_si128_emu(clprod2, acc);
+
+			const __m128i tempa1 = _mm_mulhrs_epi16_emu(acc, temp1);
+			const __m128i tempa2 = _mm_xor_si128_emu(tempa1, temp1);
+
+			const __m128i temp12 = _mm_load_si128_emu(prandex);
+			_mm_store_si128_emu(prandex, tempa2);
+
+			const __m128i temp22 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
+			const __m128i add12 = _mm_xor_si128_emu(temp12, temp22);
+			acc = _mm_xor_si128_emu(add12, acc);
+
+			const __m128i tempb1 = _mm_mulhrs_epi16_emu(acc, temp12);
+			const __m128i tempb2 = _mm_xor_si128_emu(tempb1, temp12);
+			_mm_store_si128_emu(prand, tempb2);
+			break;
+		}
+		case 8:
+		{
+			const __m128i temp1 = _mm_load_si128_emu(prandex);
+			const __m128i temp2 = _mm_load_si128_emu(pbuf);
+			const __m128i add1 = _mm_xor_si128_emu(temp1, temp2);
+			acc = _mm_xor_si128_emu(add1, acc);
+
+			const __m128i tempa1 = _mm_mulhrs_epi16_emu(acc, temp1);
+			const __m128i tempa2 = _mm_xor_si128_emu(tempa1, temp1);
+
+			const __m128i temp12 = _mm_load_si128_emu(prand);
+			_mm_store_si128_emu(prand, tempa2);
+
+			const __m128i temp22 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
+			const __m128i add12 = _mm_xor_si128_emu(temp12, temp22);
+			const __m128i clprod12 = _mm_clmulepi64_si128_emu(add12, add12, 0x10);
+			acc = _mm_xor_si128_emu(clprod12, acc);
+			const __m128i clprod22 = _mm_clmulepi64_si128_emu(temp22, temp22, 0x10);
+			acc = _mm_xor_si128_emu(clprod22, acc);
+
+			const __m128i tempb1 = _mm_mulhrs_epi16_emu(acc, temp12);
+			const __m128i tempb2 = _mm_xor_si128_emu(tempb1, temp12);
+			_mm_store_si128_emu(prandex, tempb2);
+			break;
+		}
+		case 0xc:
+		{
+			const __m128i temp1 = _mm_load_si128_emu(prand);
+			const __m128i temp2 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
+			const __m128i add1 = _mm_xor_si128_emu(temp1, temp2);
+
+			// cannot be zero here
+			const int32_t divisor = (uint32_t)selector;
+
+			acc = _mm_xor_si128_emu(add1, acc);
+
+			const int64_t dividend = _mm_cvtsi128_si64_emu(acc);
+			const __m128i modulo = _mm_cvtsi32_si128_emu(dividend % divisor);
+			acc = _mm_xor_si128_emu(modulo, acc);
+
+			const __m128i tempa1 = _mm_mulhrs_epi16_emu(acc, temp1);
+			const __m128i tempa2 = _mm_xor_si128_emu(tempa1, temp1);
+
+			if (dividend & 1)
+			{
+				const __m128i temp12 = _mm_load_si128_emu(prandex);
+				_mm_store_si128_emu(prandex, tempa2);
+
+				const __m128i temp22 = _mm_load_si128_emu(pbuf);
+				const __m128i add12 = _mm_xor_si128_emu(temp12, temp22);
+				const __m128i clprod12 = _mm_clmulepi64_si128_emu(add12, add12, 0x10);
+				acc = _mm_xor_si128_emu(clprod12, acc);
+				const __m128i clprod22 = _mm_clmulepi64_si128_emu(temp22, temp22, 0x10);
+				acc = _mm_xor_si128_emu(clprod22, acc);
+
+				const __m128i tempb1 = _mm_mulhrs_epi16_emu(acc, temp12);
+				const __m128i tempb2 = _mm_xor_si128_emu(tempb1, temp12);
+				_mm_store_si128_emu(prand, tempb2);
+			}
+			else
+			{
+				const __m128i tempb3 = _mm_load_si128_emu(prandex);
+				_mm_store_si128_emu(prandex, tempa2);
+				_mm_store_si128_emu(prand, tempb3);
+				const __m128i tempb4 = _mm_load_si128_emu(pbuf);
+				acc = _mm_xor_si128_emu(tempb4, acc);
+			}
+			break;
+		}
+		case 0x10:
+		{
+			// a few AES operations
+			const __m128i *rc = prand;
+			__m128i tmp;
+
+			__m128i temp1 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
+			__m128i temp2 = _mm_load_si128_emu(pbuf);
+
+			AES2(temp1, temp2, 0);
+			MIX2_EMU(temp1, temp2);
+
+			AES2(temp1, temp2, 4);
+			MIX2_EMU(temp1, temp2);
+
+			AES2(temp1, temp2, 8);
+			MIX2_EMU(temp1, temp2);
+
+			acc = _mm_xor_si128_emu(temp1, acc);
+			acc = _mm_xor_si128_emu(temp2, acc);
+
+			const __m128i tempa1 = _mm_load_si128_emu(prand);
+			const __m128i tempa2 = _mm_mulhrs_epi16_emu(acc, tempa1);
+			const __m128i tempa3 = _mm_xor_si128_emu(tempa1, tempa2);
+
+			const __m128i tempa4 = _mm_load_si128_emu(prandex);
+			_mm_store_si128_emu(prandex, tempa3);
+			_mm_store_si128_emu(prand, tempa4);
+			break;
+		}
+		case 0x14:
+		{
+			// we'll just call this one the monkins loop, inspired by Chris
+			const __m128i *buftmp = pbuf - (((selector & 1) << 1) - 1);
+			__m128i tmp; // used by MIX2
+
+			int rounds = (int) (selector >> 61); // loop randomly between 1 and 8 times
+			__m128i *rc = prand;
+			uint64_t aesround = 0;
+			__m128i onekey;
+
+#pragma GCC unroll 8
+			for ( int count = 1; count <= 8; count++ )
+			{
+				onekey = _mm_load_si128_emu(rc++);
+				if ( rounds >= 0 )
+				{
+				//printf("selector %" PRIu64 "\n", selector);
+
+						if (selector & ((uint64_t)0x10000000 << rounds))
+						{
+							const __m128i temp2 = _mm_load_si128_emu(rounds & 1 ? pbuf : buftmp);  //rounds is odd
+							const __m128i add1 = _mm_xor_si128_emu(onekey, temp2);
+							const __m128i clprod1 = _mm_clmulepi64_si128(add1, add1, 0x10);
+							acc = _mm_xor_si128_emu(clprod1, acc);
+						}
+						else
+						{
+							__m128i temp2 = _mm_load_si128_emu(rounds & 1 ? buftmp : pbuf);  //rounds is odd
+							const uint64_t roundidx = aesround++ << 2;
+							AES2(onekey, temp2, roundidx);
+
+							MIX2_EMU(onekey, temp2);
+
+							acc = _mm_xor_si128_emu(onekey, acc);
+							acc = _mm_xor_si128_emu(temp2, acc);
+						}
+				rounds--;
+				}
+			} 
+
+			const __m128i tempa1 = _mm_load_si128_emu(prand);
+			const __m128i tempa2 = _mm_mulhrs_epi16_emu(acc, tempa1);
+			const __m128i tempa3 = _mm_xor_si128_emu(tempa1, tempa2);
+
+			const __m128i tempa4 = _mm_load_si128_emu(prandex);
+			_mm_store_si128_emu(prandex, tempa3);
+			_mm_store_si128_emu(prand, tempa4);
+			break;
+		}
+		case 0x18:
+   {   
+             const __m128i *buftmp = pbuf - (((selector & 1) << 1) - 1);
+                __m128i tmp; // used by MIX2
+
+                int rounds = (int) (selector >> 61); // loop randomly between 1 and 8 times
+                __m128i *rc = prand;
+                __m128i onekey;
+
+		for ( int count = 1; count <= 8; count++ )
+                {
+			if ( rounds >= 0 )
+			{
+				    if (selector & (((uint64_t)0x10000000) << rounds))
+				    {
+					onekey = vld1q_s32((const int32_t *)rc++);
+					const __m128i temp2 = vld1q_s32((const int32_t *) (rounds & 1 ? pbuf : buftmp));
+					onekey = veorq_s32(onekey, temp2);
+					// cannot be zero here, may be negative
+					const int32_t divisor = (uint32_t)selector;
+					const int64_t dividend = _mm_cvtsi128_si64_emu(onekey);
+					const __m128i modulo = _mm_cvtsi32_si128_emu(dividend % divisor);
+					acc = veorq_s32(modulo, acc);
+				    }
+				    else
+				    {
+					onekey = _mm_load_si128_emu(rc++);
+					__m128i temp2 = _mm_load_si128_emu(rounds & 1 ? buftmp : pbuf);
+					const __m128i add1 = veorq_s32(onekey, temp2);
+					onekey = _mm_clmulepi64_si128(add1, add1, 0x10);
+					const __m128i clprod2 = _mm_mulhrs_epi16_emu(acc, onekey);
+					acc = veorq_s32(clprod2, acc);
+				    }
+			}
+			rounds--;
+                } 
+
+                const __m128i tempa3 = _mm_load_si128_emu(prandex);
+                const __m128i tempa4 = veorq_s32(tempa3, acc);
+
+                _mm_store_si128_emu(prandex, onekey);
+                _mm_store_si128_emu(prand, tempa4);
+                break;
+            }
+		case 0x1c:
+		{
+			const __m128i temp1 = _mm_load_si128_emu(pbuf);
+			const __m128i temp2 = _mm_load_si128_emu(prandex);
+			const __m128i add1 = _mm_xor_si128_emu(temp1, temp2);
+			const __m128i clprod1 = _mm_clmulepi64_si128_emu(add1, add1, 0x10);
+			acc = _mm_xor_si128_emu(clprod1, acc);
+
+			const __m128i tempa1 = _mm_mulhrs_epi16_emu(acc, temp2);
+			const __m128i tempa2 = _mm_xor_si128_emu(tempa1, temp2);
+
+			const __m128i tempa3 = _mm_load_si128_emu(prand);
+			_mm_store_si128_emu(prand, tempa2);
+
+			acc = _mm_xor_si128_emu(tempa3, acc);
+			const __m128i temp4 = _mm_load_si128_emu(pbuf - (((selector & 1) << 1) - 1));
+			acc = _mm_xor_si128(temp4, acc);
+			const __m128i tempb1 = _mm_mulhrs_epi16_emu(acc, tempa3);
+			const __m128i tempb2 = _mm_xor_si128_emu(tempb1, tempa3);
+			_mm_store_si128_emu(prandex, tempb2);
+			break;
+		}
+		}
+
+		if (v2_3)
+		{
+			// every case passes through here, so acc always changes. all four buffer lanes (including the
+			// nonce lanes [2..3]) feed the two clmuls, with the two key blocks just written at prand and prandex as the round key.
+			// this only reads prand/prandex, so FixKey's restore of the saved g_prand/g_prandex values is unaffected.
+			const uint64_t pi = selector & 3;
+			const __m128i p = _mm_load_si128_emu(pbuf_copy + pi);
+			const __m128i q = _mm_load_si128_emu(pbuf_copy + (pi ^ 1));
+			const __m128i px = _mm_load_si128_emu(pbuf_copy + (pi ^ 2));
+			const __m128i qx = _mm_load_si128_emu(pbuf_copy + (pi ^ 3));
+			const __m128i rcst = _mm_set_epi64x_emu(-1, i + 1);
+
+			const __m128i addp = _mm_xor_si128_emu(_mm_xor_si128_emu(p, qx), _mm_xor_si128_emu(_mm_load_si128_emu(prand), _mm_load_si128_emu(prandex)));
+			const __m128i clp = _mm_clmulepi64_si128_emu(addp, addp, 0x10);
+			const __m128i p2 = _mm_xor_si128_emu(_mm_xor_si128_emu(p, clp), rcst);
+
+			const __m128i addq = _mm_xor_si128_emu(_mm_xor_si128_emu(q, px), p2);
+			const __m128i clq = _mm_clmulepi64_si128_emu(addq, addq, 0x10);
+
+			acc = _mm_xor_si128_emu(acc, _mm_xor_si128_emu(_mm_xor_si128_emu(clp, clq), rcst));
+		}
+	}
+	return acc;
+}
+
+__m128i __verusclmulwithoutreduction64alignedrepeat_port2_2(__m128i *randomsource, const __m128i buf[4], uint64_t keyMask, uint32_t * __restrict fixrand, 
+										uint32_t * __restrict fixrandex, __m128i *g_prand, __m128i *g_prandex)
+{
+	return __verusclmulwithoutreduction64alignedrepeat_port_loop<false>(randomsource, buf, keyMask, fixrand, fixrandex, g_prand, g_prandex);
+}
+
+__m128i __verusclmulwithoutreduction64alignedrepeat_port2_3(__m128i *randomsource, const __m128i buf[4], uint64_t keyMask, uint32_t * __restrict fixrand, 
+										uint32_t * __restrict fixrandex, __m128i *g_prand, __m128i *g_prandex)
+{
+	return __verusclmulwithoutreduction64alignedrepeat_port_loop<true>(randomsource, buf, keyMask, fixrand, fixrandex, g_prand, g_prandex);
+}
 // hashes 64 bytes only by doing a carryless multiplication and reduction of the repeated 64 byte sequence 16 times, 
 // returning a 64 bit hash value
-uint64_t verusclhash_port2_2(void * random, const unsigned char buf[64], uint64_t keyMask, uint16_t *  __restrict fixrand, uint16_t * __restrict fixrandex,
+uint64_t verusclhash_port2_1(void * random, const unsigned char buf[64], uint64_t keyMask, uint32_t *  __restrict fixrand, uint32_t * __restrict fixrandex) {
+    const unsigned int  m = 128;// we process the data in chunks of 16 cache lines
+    __m128i * rs64 = (__m128i *)random;
+    const __m128i * string = (const __m128i *) buf;
+
+    __m128i  acc = __verusclmulwithoutreduction64alignedrepeat_port2_1(rs64, string, keyMask, fixrand, fixrandex);
+    acc = _mm_xor_si128_emu(acc, lazyLengthHash_port(1024, 64));
+    return precompReduction64_port(acc);
+}
+uint64_t verusclhash_port2_2(void * random, const unsigned char buf[64], uint64_t keyMask, uint32_t *  __restrict fixrand, uint32_t * __restrict fixrandex,
 								 __m128i *g_prand, __m128i *g_prandex) {
     const unsigned int  m = 128;// we process the data in chunks of 16 cache lines
     __m128i * rs64 = (__m128i *)random;
     const __m128i * string = (const __m128i *) buf;
 
     __m128i  acc = __verusclmulwithoutreduction64alignedrepeat_port2_2(rs64, string, keyMask, fixrand, fixrandex, g_prand, g_prandex);
-    //acc = _mm_xor_si128_emu(acc, lazyLengthHash_port(1024, 64));
-    acc = _mm_xor_si128_emu(acc, _mm_cvtsi32_si128_emu(0x10000));
+    acc = _mm_xor_si128_emu(acc, lazyLengthHash_port(1024, 64));
+    return precompReduction64_port(acc);
+}
+uint64_t verusclhash_port2_3(void * random, const unsigned char buf[64], uint64_t keyMask, uint32_t *  __restrict fixrand, uint32_t * __restrict fixrandex,
+								 __m128i *g_prand, __m128i *g_prandex) {
+    __m128i * rs64 = (__m128i *)random;
+    const __m128i * string = (const __m128i *) buf;
+
+    __m128i  acc = __verusclmulwithoutreduction64alignedrepeat_port2_3(rs64, string, keyMask, fixrand, fixrandex, g_prand, g_prandex);
+    acc = _mm_xor_si128_emu(acc, lazyLengthHash_port(1024, 64));
     return precompReduction64_port(acc);
 }
