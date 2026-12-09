@@ -9,6 +9,6 @@ print("\033[00m")
 
 print("**********************************************\n")	
 print("\033[92m ccminer CPU High Hashrate \033[00m")
-print("Verushash v2.3 based on ccminer\n")
+print("Verushash V2.3 based on ccminer\n")
 print("**********************************************\n")	
    
