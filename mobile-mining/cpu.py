@@ -8,7 +8,7 @@ os.system("lscpu|grep -i 'Off-line CPU(s) list'")
 print("\033[00m")
 
 print("**********************************************\n")	
-print("\033[92m ccminer CPU High Hashrate  : > 4.0 < \033[00m")
-print("Verushash v2.2 based on ccminer\n")
+print("\033[92m ccminer CPU High Hashrate \033[00m")
+print("Verushash v2.3 based on ccminer\n")
 print("**********************************************\n")	
    
