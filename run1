@@ -1,1 +1,4 @@
-cd && cd arm-miner
+#!/bin/bash
+
+cd
+cd arm-miner
