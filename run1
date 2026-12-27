@@ -1,4 +1,5 @@
 #!/bin/bash
 
 cd
-cd arm-miner
+cd ../etc/mobile-mining
+python3 main1.py
