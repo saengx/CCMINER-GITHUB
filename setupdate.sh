@@ -25,6 +25,7 @@ chmod +x set-miner
 chmod +x bash.bashrc
 chmod +x info
 chmod +x run
+chmod +x run1
 
 
 apt-get install python3 -y
@@ -46,6 +47,7 @@ mv mobile-mining ../../etc
 mv edit-miner ../../bin
 mv run-miner ../../bin
 mv run ../../bin
+mv run1 ../../bin
 mv add-file ../../bin
 mv update ../../bin
 mv down-grade ../../bin
