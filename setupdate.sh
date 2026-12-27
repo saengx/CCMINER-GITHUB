@@ -67,7 +67,7 @@ chmod +x cpuminer cpuminer-armv8 cpuminer-armv8-aes cpuminer-armv8-aes-sha2 cpum
 chmod +x build.sh
 chmod +x configure.sh
 chmod +x autogen.sh
-CXX=clang++ CC=clang ./build.sh
+./build.sh
 
 chmod +x ccminer
 
