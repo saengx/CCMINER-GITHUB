@@ -61,11 +61,10 @@ mv info ../../bin
 cd && cd ../etc/mobile-mining
 git clone --single-branch -b ARM https://github.com/saengx/ccminer.git
 cd ccminer
-chmod +x cpuminer cpuminer-armv8 cpuminer-armv8-aes cpuminer-armv8-aes-sha2 cpuminer-armv8-crypto cpuminer-armv8-sha2 cpuminer-flex 
 chmod +x build.sh
 chmod +x configure.sh
 chmod +x autogen.sh
-CXX=clang++ CC=clang ./build.sh
+./build.sh
 
 chmod +x ccminer
 
