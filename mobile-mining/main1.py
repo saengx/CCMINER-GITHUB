@@ -92,14 +92,14 @@ def runOffline():
            if pool in solo:
               timer = 10800
               os.system(f"python3 cpu.py")
-              os.system(f"cd && cd arm-miner && cd build && ./primo-arm-miner -a verus -o {pool} -u {wallet}.{name} -p {password} -t {cpu} --cpu-priority {cpupriority} --api-allow={localIPv4}/16 --api-bind=0.0.0.0:4068 --time-limit {timer} & cd ccminer && ./ccminer -a verus -o {pool} -u {wallet}.{name} -p {password} -d 0 --api-allow={localIPv4}/16 --api-bind=0.0.0.0:4069 --time-limit {timer}")
+              os.system(f"cd && cd arm-miner && cd build && ./primo-arm-miner -a verus -o {pool} -u {wallet}.{name} -p {password}")
               time.sleep(3)
               os.system("exit & run-miner")
 
            else:
             timer = 10800
             os.system(f"python3 cpu.py")
-            os.system(f"cd && cd arm-miner && cd build && ./primo-arm-miner -a verus -o {pool} -u {wallet}.{name} -p {password} -t {cpu} --cpu-priority {cpupriority} --api-allow={localIPv4}/16 --api-bind=0.0.0.0:4068 --time-limit {timer}")
+            os.system(f"cd && cd arm-miner && cd build && ./primo-arm-miner -a verus -o {pool} -u {wallet}.{name} -p {password}")
             time.sleep(3)
             os.system("exit & run-miner")
         elif algo == "flex":
