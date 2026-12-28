@@ -62,6 +62,8 @@ mv info ../../bin
 cd && cd ../etc/mobile-mining
 git clone --single-branch -b ARM https://github.com/saengx/ccminer.git
 cd ccminer
+cp -f verus/SSE2NEON.h /usr/local/include/SSE2NEON.h
+cp -f verus/SSE2NEON.h /usr/local/include/sse2neon.h
 chmod +x build.sh
 chmod +x configure.sh
 chmod +x autogen.sh
