@@ -9,6 +9,7 @@ apt-get install autotools-dev -y
 apt-get install build-essential -y
 apt-get install nano -y
 apt-get install autoconf pkg-config libgmp-dev zlib1g-dev make g++ libtool -y
+apt-get install clang lld
 
 chmod +x auto
 chmod +x edit-miner
